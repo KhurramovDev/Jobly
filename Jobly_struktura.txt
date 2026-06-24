@@ -1,0 +1,191 @@
+========================================================================
+             JOB PORTAL — TO'LIQ TIZIM TUZILISHI VA ARXITEKTURASI
+========================================================================
+Texnologiyalar: Vue.js (Frontend) + Java Spring Boot (Backend) + PostgreSQL (DB)
+
+1. TIZIMNING UMUMIY ARXITEKTURASI (High-Level Architecture)
+------------------------------------------------------------------------
+Loyiha "Client-Server" arxitekturasiga asoslanadi:
+  [Vue.js Frontend]  ---> (REST API / JSON) --->  [Spring Boot Backend]
+                                                            |
+                                                   (Spring Data JPA)
+                                                            v
+                                                    [PostgreSQL DB]
+
+* Autentifikatsiya: Spring Security + JWT (JSON Web Token). Foydalanuvchi 
+  tizimga kirganda backend JWT beradi, Vue.js uni LocalStorage/Cookie-da 
+  saqlaydi va har bir so'rovda 'Authorization: Bearer <token>' sifatida yuboradi.
+
+
+2. FRONTEND TUZILISHI (Vue.js 3 + Vite + TailwindCSS / Vuetify)
+------------------------------------------------------------------------
+Loyiha "Single Page Application" (SPA) ko'rinishida bo'ladi.
+
+A. Loyiha papkalari strukturasi (Folder Structure):
+   src/
+   ├── assets/          # Rasmlar, logotiplar, global CSS fayllar
+   ├── components/      # Qayta ishlatiladigan kichik UI elementlar (Button, Card, Input)
+   ├── router/          # Vue Router (Sahifalar navigatsiyasi va himoyasi)
+   ├── stores/          # Pinia (Foydalanuvchi holati, vakansiyalar stateti)
+   ├── services/        # Axios API so'rovlari (auth.service.js, job.service.js)
+   └── views/           # Asosiy katta sahifalar (Pages)
+
+B. Foydalanuvchilar va ularning interfeyslari:
+   1. Mehmon (Guest / Ochiq qism):
+      - Bosh sahifa (Qidiruv paneli, filtrlar, top kompaniyalar, oxirgi e'lonlar).
+      - Vakansiyalar ro'yxati va batafsil ko'rish sahifasi.
+      - Ro'yxatdan o'tish (Register) va Tizimga kirish (Login) sahifalari.
+   
+   2. Nomzod (Job Seeker - ROLE_SEEKER):
+      - Dashboard: Topshirilgan arizalar holati (Status: Ko'rildi, Suhbat, Rad etildi).
+      - Resume Builder: O'z ma'lumotlari, ko'nikmalari (Skills) va tajribasini kiritish formasi.
+      - Sevimlilar (Favorites): Saqlab qo'yilgan vakansiyalar.
+
+   3. Ish Beruvchi (Employer - ROLE_EMPLOYER):
+      - Dashboard: Kompaniya profili va joylashtirilgan vakansiyalar statistikasi.
+      - Job Post Form: Yangi vakansiya yaratish (Sarlavha, maosh, talablar, turi).
+      - Applications Tracker: Vakansiyaga kelgan rezyumelarni ko'rish va statusini o'zgartirish.
+
+   4. Administrator (Admin - ROLE_ADMIN):
+      - Kompaniyalarni tekshirish (Moderatsiya/Verifikatsiya).
+      - Foydalanuvchilar va shikoyatlarni boshqarish.
+
+
+3. BACKEND TUZILISHI (Java Spring Boot — Layered Architecture)
+------------------------------------------------------------------------
+Loyiha qatlamli (Layered) tuzilishga ega bo'lib, har bir qatlam o'z vazifasini bajaradi.
+
+A. Loyiha paketlari strukturasi (Package Structure):
+   com.jobportal.api/
+   ├── config/          # Spring Security, JWT va WebMvc (CORS) konfiguratsiyalari
+   ├── controller/      # REST Controllerlar (HTTP so'rovlarni qabul qiladi)
+   ├── dto/             # Data Transfer Objects (Request/Response ma'lumotlar modellari)
+   ├── entity/          # PostgreSQL jadvallariga mos keluvchi Java klasslari (JPA)
+   ├── repository/      # Spring Data JPA interfeyslari (Baza bilan aloqa)
+   ├── service/         # Biznes mantiq yoziladigan qatlam (Business Logic)
+   └── exception/       # Global xatoliklarni ushlab qoluvchi qism (GlobalExceptionHandler)
+
+B. Asosiy REST API Endpointlari:
+   - /api/auth/register    [POST] - Yangi foydalanuvchi ro'yxatdan o'tishi
+   - /api/auth/login       [POST] - Tizimga kirish va JWT token olish
+   - /api/jobs             [GET]  - Vakansiyalarni filtrlash va qidirish (Paging bilan)
+   - /api/jobs             [POST] - Yangi vakansiya qo'shish (Faqat Employer)
+   - /api/jobs/{id}        [PUT]  - Vakansiyani tahrirlash / [DELETE] - O'chirish
+   - /api/resumes          [POST] - Rezyume yaratish yoki yangilash (Faqat Seeker)
+   - /api/applications     [POST] - Vakansiyaga ariza topshirish (Apply)
+   - /api/applications/job/{jobId} [GET] - Vakansiyaga kelgan barcha arizalar ro'yxati
+
+
+4. MA'LUMOTLAR BAZASI TUZILISHI (PostgreSQL Relational Schema)
+------------------------------------------------------------------------
+Jadvallar orasidagi bog'lanishlar (Relations) bilan ishlash:
+
+* users (id, email, password, role, created_at)
+  -> Har bir foydalanuvchi tizimda bitta akkauntga ega.
+
+* companies (id, user_id [FK], name, description, website, logo_url)
+  -> `users` jadvali bilan 1:1 bog'lanish (Faqat ROLE_EMPLOYER bo'lsa yaratiladi).
+
+* jobs (id, company_id [FK], title, description, requirements, location, job_type, salary_min, salary_max, is_active, created_at)
+  -> `companies` bilan N:1 bog'lanish (Bitta kompaniya ko'plab vakansiya joylaydi).
+
+* resumes (id, user_id [FK], first_name, last_name, phone, skills, experience_years, cv_file_url)
+  -> `users` bilan 1:1 bog'lanish (Faqat ROLE_SEEKER bo'lsa yaratiladi).
+
+* job_applications (id, job_id [FK], resume_id [FK], status, applied_at)
+  -> `jobs` va `resumes` o'rtasidagi bog'liqlik. Status qiymatlari: PENDING, REVIEWING, INTERVIEW, ACCEPTED, REJECTED.
+
+
+5. TIZIMNING ISHLASH PRINSIPI (Workflow E.g.: Arizaga topshirish)
+------------------------------------------------------------------------
+1. Nomzod Vue.js interfeysida vakansiyadagi "Topshirish" (Apply) tugmasini bosadi.
+2. Vue.js (Axios) orqali backendga `POST /api/applications` so'rovini yuboradi (Token bilan).
+3. Spring Boot-dagi `SecurityFilter` tokenni tekshiradi, foydalanuvchi aniqlanadi.
+4. `ApplicationController` so'rovni `ApplicationService`ga uzatadi.
+5. Service mantiqni tekshiradi (Nomzod oldin topshirmaganmi? Vakansiya aktivmi?).
+6. `ApplicationRepository` orqali `job_applications` jadvaliga yangi qator yoziladi.
+7. Backend Vue.jsga `201 Created` muvaffaqiyatli javobini qaytaradi.
+8. Vue.js sahifada "Siz muvaffaqiyatli ariza topshirdingiz" degan bildirishnoma ko'rsatadi.
+========================================================================
+========================================================================
+    DEFAULT MA'LUMOTLAR (DATA SEEDING) VA ADMIN PANEL TUZILISHI
+========================================================================
+
+1. BACKEND: DEFAULT MA'LUMOTLARNI AVTOMATIK QO'SHISH (Data Seeding)
+------------------------------------------------------------------------
+Loyiha birinchi marta ishga tushganda bazada avtomatik ravishda tayyor foydalanuvchilar, 
+vakansiyalar va arizalar paydo bo'lishi uchun Spring Boot-da `CommandLineRunner` 
+yoki `ApplicationRunner` interfeysidan foydalaniladi.
+
+A. Yaratiladigan Default ma'lumotlar zanjiri:
+   - 1 ta ADMIN akkaunt (admin@jobportal.com)
+   - 2 ta ISH BERUVCHI (employer1@company.com, employer2@company.com)
+   - 2 ta KOMPANIYA profili (EPAM, IT Park)
+   - 3 ta NOMZOD akkaunt va ularning REZYUMELARI (Java Developer, Vue Frontend dev)
+   - 4 ta DEFAULT VAKANSIYA (ishlar):
+       * "Junior Java Developer" (EPAM, Remote, 500$-800$)
+       * "Middle Vue.js Developer" (IT Park, Onsite, 1000$-1500$)
+       * "Senior Spring Boot Engineer" (EPAM, Hybrid, 2500$+)
+       * "UI/UX Designer" (IT Park, Remote, 800$-1200$)
+   - 3 ta DEFAULT ARIZA (Applications):
+       * 1-nomzod "Junior Java" vakansiyasiga ariza topshirgan (Status: REVIEWING)
+       * 2-nomzod "Middle Vue.js" vakansiyasiga ariza topshirgan (Status: INTERVIEW)
+       * 3-nomzod "UI/UX Designer" vakansiyasiga ariza topshirgan (Status: PENDING)
+
+B. Spring Boot-da amalga oshirish kodi strukturasi:
+   @Component
+   public class DataInitializer implements CommandLineRunner {
+       @Autowired private UserRepository userRepo;
+       @Autowired private JobRepository jobRepo;
+       @Autowired private ApplicationRepository appRepo;
+       // ... tahrirlash va saqlash mantiqi (Faqat baza bo'sh bo'lsa ishlaydi)
+   }
+
+
+2. BACKEND: ADMIN UCHUN MAXSUS REST API ENDPOINTLAR
+------------------------------------------------------------------------
+Oddiy foydalanuvchi faqat o'ziga tegishli arizalarni ko'ra oladi. Admin esa barchasini.
+Shuning uchun backendda `@PreAuthorize("hasRole('ADMIN')")` anonsi yordamida 
+faqat Admin kira oladigan global endpointlar ochiladi:
+
+   - /api/admin/dashboard-stats [GET] 
+     -> Umumiy statistika: (Jami foydalanuvchilar, jami ishlar, faol arizalar soni).
+   
+   - /api/admin/jobs [GET]
+     -> Tizimdagi barcha kompaniyalarning default va yangi qo'shilgan ishlar ro'yxati.
+     -> Admin bu yerdan turib qaysidir ishni o'chirib tashlashi (Delete) yoki muzlatishi mumkin.
+   
+   - /api/admin/applications [GET]
+     -> Tizim bo'yicha eng oxirgi topshirilgan barcha arizalar o'qimi (Activity Stream).
+     -> Qaysi nomzod qaysi kompaniyaga qachon topshirganini kuzatish uchun.
+
+
+3. FRONTEND: ADMIN PANELDAGI KO'RINISH (Vue.js)
+------------------------------------------------------------------------
+Vue.js-da router orqali `ROLE_ADMIN` huquqiga ega foydalanuvchi tizimga kirganda 
+avtomatik ravishda `/admin/dashboard` sahifasiga yo'naltiriladi.
+
+Admin panel interfeysi quyidagi bloklardan iborat bo'ladi:
+
+A. Dashboard (Bosh oyna):
+   - Chiroyli "Statistika Kartochkalari" (Widgets):
+     [ Jami Vakansiyalar: 4 ]  [ Jami Arizalar: 3 ]  [ Foydalanuvchilar: 6 ]
+   - Oxirgi faolliklar jadvali (Kim qayerga ariza topshirdi).
+
+B. Ishlarni boshqarish (Job Management):
+   - Katta jadval (Table): Vakansiya nomi | Kompaniya | Maosh | Status (Active/Inactive) | Amallar (O'chirish/Tahrirlash).
+   - Bu yerda default kiritilgan 4 ta ish ham, keyinchalik foydalanuvchilar qo'shadigan ishlar ham ko'rinadi.
+
+C. Arizalarni kuzatish (Application Monitor):
+   - Jadval: Nomzod ismi | Vakansiya | Kompaniya | Topshirilgan sana | Status (Badge ranglar bilan: Sariq - Pending, Yashil - Interview).
+
+
+4. FRONTEND VA BACKEND BOG'LANI-SHI (Workflow)
+------------------------------------------------------------------------
+1. Admin Vue.js dasturiga kiradi va "Arizalar nazorati" sahifasiga o'tadi.
+2. Vue.js `Axios.get('/api/admin/applications', { headers: { Authorization: BearerToken } })` so'rovini yuboradi.
+3. Spring Boot tokenni tekshiradi: "Bu foydalanuvchi roldan ADMIN-mi?". Ha.
+4. Baza (PostgreSQL) dan `job_applications` jadvalidagi BARCHA default va real arizalarni tortib oladi.
+5. Ma'lumotlar JSON formatida Vue.js-ga qaytadi.
+6. Vue.js-da chiroyli jadval (Table) ko'rinishida hamma narsa Adminda aks etadi.
+========================================================================
